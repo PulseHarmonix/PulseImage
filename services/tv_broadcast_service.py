@@ -43,6 +43,9 @@ CLEANUP_INTERVAL_SECONDS = 30
 CLEANUP_AGE_SECONDS = 120
 MAX_BACKOFF_SECONDS = 30.0
 PLAYLIST_WAIT_SECONDS = 10.0
+MIN_HLS_REMAINING_SECONDS = 2.0
+FFMPEG_THREADS = 3
+SESSION_GRACE_SECONDS = 20.0
 
 _current = {
     "process": None,
@@ -50,6 +53,7 @@ _current = {
     "key": "",
     "started": 0.0,
     "log": "",
+    "max_runtime": 0.0,
 }
 _task: Optional[asyncio.Task] = None
 
@@ -243,8 +247,6 @@ def _compose(
     duration = max(0.0, float(item.get("duration") or 0.0))
     offset = max(0.0, float(offset or 0.0))
     remaining = duration - offset if duration > 0 else 0.0
-    if duration > 0 and remaining < 0.5:
-        remaining = 0.5
 
     chain = [
         "[0:v:0]scale=1280:720:force_original_aspect_ratio=decrease,"
@@ -299,11 +301,18 @@ def _compose(
     segment = _relative(os.path.join(session_dir, "seg_%05d.ts"))
     playlist = _relative(os.path.join(session_dir, "index.m3u8"))
     args = ["-hide_banner", "-loglevel", "warning", "-y"]
+    args += [
+        "-filter_threads",
+        str(FFMPEG_THREADS),
+        "-filter_complex_threads",
+        str(FFMPEG_THREADS),
+    ]
     args += inputs
     args += ["-filter_complex", ";".join(chain), "-map", "[vout]", "-map", "0:a?"]
     if duration > 0:
         args += ["-t", f"{remaining:.3f}"]
     args += [
+        "-threads", str(FFMPEG_THREADS),
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-tune", "zerolatency",
@@ -323,6 +332,15 @@ def _compose(
         playlist,
     ]
     return args, session_dir
+
+
+def _remaining_seconds(channel: dict) -> float:
+    item = channel.get("item") or {}
+    duration = max(0.0, float(item.get("duration") or 0.0))
+    if duration <= 0:
+        return 0.0
+    offset = max(0.0, float(channel.get("offset_seconds") or 0.0))
+    return max(0.0, duration - offset)
 
 
 def _state_key(channel: dict) -> str:
@@ -395,6 +413,7 @@ async def _stop_current() -> None:
             "key": "",
             "started": 0.0,
             "log": "",
+            "max_runtime": 0.0,
         }
     )
 
@@ -413,6 +432,7 @@ async def _collect_exit() -> tuple[Optional[int], float, str, str]:
             "key": "",
             "started": 0.0,
             "log": "",
+            "max_runtime": 0.0,
         }
     )
     return code, runtime, key, tail
@@ -425,6 +445,11 @@ async def _start_session(channel: dict, key: str) -> None:
     settings = show.get("settings") or {}
     mode = channel.get("mode") or "normal"
     offset = float(channel.get("offset_seconds") or 0.0)
+    duration = max(0.0, float(item.get("duration") or 0.0))
+    if duration > 0:
+        max_runtime = max(0.0, duration - offset) + SESSION_GRACE_SECONDS
+    else:
+        max_runtime = 3600.0
     args, session_dir = _compose(session_id, item, mode, settings, offset)
     log_path = os.path.join(session_dir, "ffmpeg.log")
     process = await asyncio.to_thread(_spawn_ffmpeg, args, log_path)
@@ -443,6 +468,7 @@ async def _start_session(channel: dict, key: str) -> None:
             "key": key,
             "started": time.monotonic(),
             "log": log_path,
+            "max_runtime": max_runtime,
         }
     )
     url = "/tv/hls/channel.m3u8"
@@ -515,6 +541,17 @@ async def _run_supervisor() -> None:
                     _log(f"playlist finished after {runtime:.1f}s")
                 # HLS fields stay until a new session replaces them.
 
+            current_process = _current["process"]
+            if current_process is not None and current_process.poll() is None:
+                max_runtime = _current.get("max_runtime") or 0.0
+                runtime = time.monotonic() - _current["started"]
+                if max_runtime > 0 and runtime > max_runtime:
+                    _log(
+                        f"ffmpeg exceeded max runtime {max_runtime:.1f}s "
+                        f"after {runtime:.1f}s; terminating"
+                    )
+                    await _stop_current()
+
             if mode == "off_air" or not item:
                 if _current["process"] is not None:
                     await _stop_current()
@@ -527,6 +564,11 @@ async def _run_supervisor() -> None:
                 next_attempt = 0.0
                 failed_key = ""
             else:
+                duration = max(0.0, float(item.get("duration") or 0.0))
+                remaining = _remaining_seconds(channel)
+                item_too_short = (
+                    duration > 0 and remaining < MIN_HLS_REMAINING_SECONDS
+                )
                 key = _state_key(channel)
                 if key != failed_key:
                     failures = 0
@@ -536,24 +578,32 @@ async def _run_supervisor() -> None:
                     _current["process"] is None or key != _current["key"]
                 )
                 if needs_restart and time.monotonic() >= next_attempt:
-                    if _current["process"] is not None:
-                        await _stop_current()
-                    try:
-                        await _start_session(channel, key)
-                        failed_key = ""
-                        failures = 0
-                    except Exception as exc:
-                        failures += 1
-                        failed_key = key
-                        backoff = min(
-                            MAX_BACKOFF_SECONDS, float(2 ** min(failures, 5))
-                        )
-                        next_attempt = time.monotonic() + backoff
-                        _log(
-                            f"could not start HLS "
-                            f"({type(exc).__name__}): {exc}; "
-                            f"retry in {backoff:.0f}s"
-                        )
+                    if item_too_short:
+                        if (
+                            _current["process"] is not None
+                            and key != _current["key"]
+                        ):
+                            await _stop_current()
+                    else:
+                        if _current["process"] is not None:
+                            await _stop_current()
+                        try:
+                            await _start_session(channel, key)
+                            failed_key = ""
+                            failures = 0
+                        except Exception as exc:
+                            failures += 1
+                            failed_key = key
+                            backoff = min(
+                                MAX_BACKOFF_SECONDS,
+                                float(2 ** min(failures, 5)),
+                            )
+                            next_attempt = time.monotonic() + backoff
+                            _log(
+                                f"could not start HLS "
+                                f"({type(exc).__name__}): {exc}; "
+                                f"retry in {backoff:.0f}s"
+                            )
 
             now_mono = time.monotonic()
             if now_mono - last_cleanup >= CLEANUP_INTERVAL_SECONDS:
