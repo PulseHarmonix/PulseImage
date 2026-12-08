@@ -1,4 +1,5 @@
 # === Standard Library ===
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -10,10 +11,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 # === Local Application ===
-from routers import generations, uploads, settings, ollama, comfy, admin, music, frames, tts, songs, stems, characters, story, video_audio
+from routers import generations, uploads, settings, ollama, comfy, admin, music, frames, tts, songs, stems, characters, story, video_audio, tv, video_trim
 from services.settings_service import refresh_loras
 from services.database_service import init_db
 from services.music_video_service import reset_interrupted_segments
+from services import tv_broadcast_service
 from config import ensure_settings_in_db
 from utils.static_cache import CachedStaticFiles
 
@@ -24,7 +26,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     reset_interrupted_segments()
     ensure_settings_in_db()
     await refresh_loras()
-    yield
+    await tv_broadcast_service.start_broadcast_supervisor()
+    try:
+        yield
+    finally:
+        await tv_broadcast_service.stop_broadcast_supervisor()
 
 # Ensure required folders exist
 os.makedirs("audio", exist_ok=True)
@@ -32,6 +38,9 @@ os.makedirs("images", exist_ok=True)
 os.makedirs("videos", exist_ok=True)
 os.makedirs("thumbnails", exist_ok=True)
 os.makedirs("motion-presets", exist_ok=True)
+os.makedirs("hls", exist_ok=True)
+mimetypes.add_type("application/vnd.apple.mpegurl", ".m3u8")
+mimetypes.add_type("video/mp2t", ".ts")
 
 app = FastAPI(title="Pulse Image", lifespan=lifespan)
 
@@ -65,11 +74,14 @@ app.include_router(songs.router)
 app.include_router(stems.router)
 app.include_router(characters.router)
 app.include_router(story.router)
+app.include_router(tv.router)
+app.include_router(video_trim.router)
 app.mount("/images", StaticFiles(directory="images"), name="images")
 app.mount("/videos", StaticFiles(directory="videos"), name="videos")
 app.mount("/audio", StaticFiles(directory="audio"), name="audio")
 app.mount("/thumbnails", CachedStaticFiles(directory="thumbnails", cache_control="public, max-age=604800, stale-while-revalidate=86400"), name="thumbnails")
 app.mount("/motion-presets", StaticFiles(directory="motion-presets"), name="motion-presets")
+app.mount("/hls", StaticFiles(directory="hls"), name="hls")
 
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "frontend", "dist")
 FRONTEND_INDEX = os.path.join(FRONTEND_DIST, "index.html")

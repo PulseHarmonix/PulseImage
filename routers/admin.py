@@ -47,7 +47,7 @@ async def get_db_generations():
     conn = get_db()
     rows = conn.execute(
         "SELECT id, type, prompt, filename, width, height, aspect_ratio, duration, "
-        "parent_id, favorite, character, voice, metadata, created, last_updated FROM generations ORDER BY created DESC"
+        "parent_id, favorite, character, voice, ident, transmission, metadata, created, last_updated FROM generations ORDER BY created DESC"
     ).fetchall()
     conn.close()
     result = []
@@ -65,6 +65,8 @@ async def get_db_generations():
             "favorite": bool(r["favorite"]),
             "character": bool(r["character"]),
             "voice": bool(r["voice"]),
+            "ident": bool(r["ident"]),
+            "transmission": bool(r["transmission"]),
             "created": r["created"],
             "last_updated": r["last_updated"],
         }
@@ -83,6 +85,8 @@ class UpdateGenerationBody(BaseModel):
     favorite: Optional[bool] = None
     character: Optional[bool] = None
     voice: Optional[bool] = None
+    ident: Optional[bool] = None
+    transmission: Optional[bool] = None
     width: Optional[int] = None
     height: Optional[int] = None
     aspect_ratio: Optional[str] = None
@@ -110,6 +114,12 @@ async def update_generation(body: UpdateGenerationBody):
     if body.voice is not None:
         fields.append("voice = ?")
         values.append(1 if body.voice else 0)
+    if body.ident is not None:
+        fields.append("ident = ?")
+        values.append(1 if body.ident else 0)
+    if body.transmission is not None:
+        fields.append("transmission = ?")
+        values.append(1 if body.transmission else 0)
     if body.width is not None:
         fields.append("width = ?")
         values.append(body.width)

@@ -10,8 +10,10 @@ import {
   Layers3,
   LayoutGrid,
   Music2,
+  Radio,
   Search,
   Trash2,
+  Tv,
   Upload,
   User,
   Video,
@@ -35,7 +37,7 @@ import { isMusicAsset } from '../lib/musicTracks'
 import type { Asset } from '../types'
 
 
-type FilterKey = 'image' | 'video' | 'audio' | 'music' | 'voice' | 'character' | 'favorite' | 'stems'
+type FilterKey = 'image' | 'video' | 'audio' | 'music' | 'voice' | 'character' | 'ident' | 'transmission' | 'favorite' | 'stems'
 
 const filters: { key: FilterKey; label: string; icon: typeof ImageIcon }[] = [
   { key: 'image', label: 'Images', icon: ImageIcon },
@@ -45,6 +47,8 @@ const filters: { key: FilterKey; label: string; icon: typeof ImageIcon }[] = [
   { key: 'voice', label: 'Voices', icon: AudioLines },
   { key: 'stems', label: 'Stems', icon: Layers3 },
   { key: 'character', label: 'Characters', icon: User },
+  { key: 'ident', label: 'Idents', icon: Tv },
+  { key: 'transmission', label: 'Transmissions', icon: Radio },
   { key: 'favorite', label: 'Favorites', icon: Heart },
 ]
 
@@ -70,6 +74,8 @@ export function LibraryPage() {
       if (typeFilters.length && !typeFilters.includes(type as FilterKey)) return false
       if (flags.includes('favorite') && !asset.favorite) return false
       if (flags.includes('character') && !asset.character) return false
+      if (flags.includes('ident') && !asset.ident) return false
+      if (flags.includes('transmission') && !asset.transmission) return false
       if (flags.includes('voice') && !asset.voice) return false
       if (flags.includes('music')) {
         if (!isMusicAsset(asset)) {

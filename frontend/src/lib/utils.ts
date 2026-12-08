@@ -52,6 +52,18 @@ export function formatTimecode(seconds?: number | null, fps = 24, offset = 0): s
   return `${hours > 0 ? `${hours}:` : ''}${String(minutes).padStart(hours > 0 ? 2 : 1, '0')}:${String(secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`
 }
 
+export function formatSegmentTimecode(frame?: number | null, fps = 24): string {
+  if (frame == null || !Number.isFinite(frame)) return '—'
+  const rate = fps > 0 ? Math.round(fps) : 24
+  const total = Math.max(0, Math.round(frame))
+  const frames = total % rate
+  const totalSeconds = Math.floor(total / rate)
+  const secs = totalSeconds % 60
+  const minutes = Math.floor(totalSeconds / 60) % 60
+  const hours = Math.floor(totalSeconds / 3600)
+  return `${hours ? `${hours}h` : ''}${minutes}m${secs}s${frames}f`
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }

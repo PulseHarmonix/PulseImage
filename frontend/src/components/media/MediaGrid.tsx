@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react'
-import { Check, Heart, Image as ImageIcon, Layers3, Play, Star, User, Volume2, Zap } from 'lucide-react'
+import { Check, Heart, Image as ImageIcon, Layers3, Play, Radio, Star, Tv, User, Volume2, Zap } from 'lucide-react'
 import { useUiStore } from '../../stores/ui'
 import { mediaUrl } from '../../lib/api'
 import { dispatchAttachAsset, dragPayload } from '../../lib/assets'
@@ -212,6 +212,8 @@ export function MediaCard({
       <div className="absolute right-2 top-2 flex gap-1">
         {asset.favorite ? <Star className="size-3.5 fill-warning text-warning drop-shadow" /> : null}
         {asset.character ? <User className="size-3.5 text-sky-300 drop-shadow" /> : null}
+        {asset.ident ? <Tv className="size-3.5 text-fuchsia-300 drop-shadow" /> : null}
+        {asset.transmission ? <Radio className="size-3.5 text-cyan-300 drop-shadow" /> : null}
         {asset.voice ? <Volume2 className="size-3.5 text-lime drop-shadow" /> : null}
       </div>
 

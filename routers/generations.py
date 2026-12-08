@@ -99,6 +99,7 @@ async def _generate(data: dict):
     duration = data.get("duration")
     count = data.get("count", 4)
     source_image = data.get("source_image")
+    first_frame_image = data.get("first_frame_image")
     modifier_audio = data.get("modifier_audio")
     modifier_image = data.get("modifier_image")
     image_model = data.get("image_model", "schnell")
@@ -166,14 +167,15 @@ async def _generate(data: dict):
                     result, job_id=job_id, requested=video_upscale, detail=upscale_detail
                 )
                 return {"success": True, "results": [result]}
-            # Reference workflows: 1 image (no audio), 2+ images, or multiple audios.
+            # Reference workflows: optional first-frame guide plus refs/audio.
             if (
-                (ref_images or len(ref_audios) > 1 or (not source_image and ref_audios))
+                (first_frame_image or ref_images or len(ref_audios) > 1 or (not source_image and ref_audios))
                 and not (len(ref_images) == 1 and len(ref_audios) == 1)
             ):
                 set_progress_job(job_id, 0)
                 result = await generate_fasth3_multi_ref_video(
-                    ref_images, ref_audios, prompt, resolution, aspect_ratio, duration
+                    ref_images, ref_audios, prompt, resolution, aspect_ratio, duration,
+                    first_frame_filename=first_frame_image,
                 )
                 result = await maybe_upscale_video_result(
                     result, job_id=job_id, requested=video_upscale, detail=upscale_detail
@@ -435,7 +437,9 @@ async def save_generation_endpoint(request: Request):
             metadata=data.get("metadata", {}),
             favorite=data.get("favorite", False),
             character=data.get("character", False),
-            voice=data.get("voice", False)
+            voice=data.get("voice", False),
+            ident=data.get("ident", False),
+            transmission=data.get("transmission", False)
         )
         return {"success": True, "id": asset_id}
 
@@ -459,15 +463,29 @@ async def update_generation_endpoint(request: Request):
             updates["character"] = bool(data.get("character"))
         if "voice" in data:
             updates["voice"] = bool(data.get("voice"))
-        if "music" in data:
+        if "ident" in data:
+            updates["ident"] = bool(data.get("ident"))
+        if "transmission" in data:
+            updates["transmission"] = bool(data.get("transmission"))
+        if "music" in data or "name" in data:
             current = get_asset_by_id(asset_id)
             if not current:
                 return {"success": False, "error": "asset not found"}
             metadata = dict(current.get("metadata") or {})
-            music_enabled = bool(data.get("music"))
-            metadata["is_music"] = music_enabled
-            if music_enabled:
-                metadata.setdefault("kind", "music")
+            if "music" in data:
+                music_enabled = bool(data.get("music"))
+                metadata["is_music"] = music_enabled
+                if music_enabled:
+                    metadata.setdefault("kind", "music")
+            if "name" in data:
+                name = str(data.get("name") or "").strip()
+                if name:
+                    metadata["name"] = name
+                    profile = metadata.get("character_profile")
+                    if isinstance(profile, dict):
+                        profile["name"] = name
+                else:
+                    metadata.pop("name", None)
             updates["metadata"] = metadata
         if not updates:
             return {"success": False, "error": "no valid updates provided"}

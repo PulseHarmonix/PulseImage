@@ -1,10 +1,12 @@
 @import '@fontsource-variable/space-grotesk';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/orbitron';
 @import 'tailwindcss';
 
 @theme {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Space Grotesk Variable', 'Inter Variable', ui-sans-serif, sans-serif;
+  --font-futuristic: 'Orbitron Variable', 'Space Grotesk Variable', ui-sans-serif, sans-serif;
   --font-mono: 'SFMono-Regular', 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
 
   --color-bg: #0a0a0b;

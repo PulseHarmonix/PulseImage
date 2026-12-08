@@ -136,7 +136,7 @@ async def post_settings(request: Request):
             if "library_density" in data and data["library_density"] in ("full", "compact"):
                 current["library_density"] = data["library_density"]
             if "library_filters" in data and isinstance(data.get("library_filters"), list):
-                valid = [t for t in data["library_filters"] if t in ("image", "video", "audio", "favorite", "character", "voice")]
+                valid = [t for t in data["library_filters"] if t in ("image", "video", "audio", "favorite", "character", "voice", "ident", "transmission")]
                 current["library_filters"] = valid
             if "window_states" in data and isinstance(data.get("window_states"), dict):
                 current["window_states"] = data["window_states"]

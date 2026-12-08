@@ -75,7 +75,10 @@ def _profile_from_asset(asset: dict) -> dict:
 
 def _default_name(asset: dict, profile: dict) -> str:
     """Pick a deterministic fallback name for a character profile."""
+    metadata = asset.get("metadata") or {}
+    metadata_name = metadata.get("name") if isinstance(metadata, dict) else None
     for value in (
+        metadata_name,
         profile.get("name"),
         os.path.splitext(os.path.basename(asset.get("filename") or ""))[0],
         asset.get("prompt"),
@@ -151,7 +154,7 @@ def _character_assets() -> list[dict]:
     conn = get_db()
     rows = conn.execute(
         "SELECT id, type, prompt, filename, width, height, aspect_ratio, "
-        "duration, parent_id, favorite, character, voice, metadata, created, "
+        "duration, parent_id, favorite, character, voice, ident, metadata, transmission, created, "
         "last_updated FROM generations WHERE character = 1 AND type = 'image' "
         "ORDER BY created DESC"
     ).fetchall()

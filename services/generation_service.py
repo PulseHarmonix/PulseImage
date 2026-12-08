@@ -38,7 +38,9 @@ def _db_row_to_asset(r: sqlite3.Row) -> dict:
         "children": [],
         "favorite": bool(r["favorite"]),
         "character": bool(r["character"]),
-        "voice": bool(r["voice"])
+        "voice": bool(r["voice"]),
+        "ident": bool(r["ident"]),
+        "transmission": bool(r["transmission"])
     }
 
 
@@ -48,8 +50,8 @@ def _upsert_db(asset: dict) -> None:
     conn.execute(
         """INSERT OR REPLACE INTO generations
            (id, type, prompt, filename, width, height, aspect_ratio, duration,
-            parent_id, favorite, character, voice, metadata, created, last_updated)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            parent_id, favorite, character, voice, ident, transmission, metadata, created, last_updated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             asset["id"],
             asset.get("type", "image"),
@@ -63,6 +65,8 @@ def _upsert_db(asset: dict) -> None:
             1 if asset.get("favorite") else 0,
             1 if asset.get("character") else 0,
             1 if asset.get("voice") else 0,
+            1 if asset.get("ident") else 0,
+            1 if asset.get("transmission") else 0,
             json.dumps({k: v for k, v in asset.get("metadata", {}).items() if k != "duration"}),
             asset.get("created", datetime.now().isoformat()),
             datetime.now().isoformat()
@@ -93,7 +97,9 @@ def save_generation(
     metadata: dict = None,
     favorite: bool = False,
     character: bool = False,
-    voice: bool = False
+    voice: bool = False,
+    ident: bool = False,
+    transmission: bool = False
 ) -> str:
     """Persist a new generation asset to the database and generate its thumbnail."""
     if derived_from is None:
@@ -117,7 +123,9 @@ def save_generation(
         "children": [],
         "favorite": favorite,
         "character": character,
-        "voice": voice
+        "voice": voice,
+        "ident": ident,
+        "transmission": transmission
     }
 
     if duration is not None:
@@ -148,11 +156,13 @@ def update_generation(asset_id: str, updates: dict) -> bool:
         "favorite": "favorite",
         "character": "character",
         "voice": "voice",
+        "ident": "ident",
+        "transmission": "transmission",
     }
     for key, col in field_map.items():
         if key in updates:
             val = updates[key]
-            if key in ("favorite", "character", "voice"):
+            if key in ("favorite", "character", "voice", "ident", "transmission"):
                 val = 1 if val else 0
             fields.append(f"{col} = ?")
             values.append(val)
@@ -233,6 +243,17 @@ def delete_generation(asset_id: str, cascade: bool = False) -> dict:
     conn.commit()
     conn.close()
 
+    try:
+        from services.tv_mode_service import cleanup_asset_references
+
+        for gid in ids_to_delete:
+            try:
+                cleanup_asset_references(gid)
+            except Exception as ex:
+                print(f"Warning: could not clean up TV references for {gid}: {ex}")
+    except Exception:
+        pass
+
     return {"success": True, "deleted_count": len(ids_to_delete), "files_deleted": files_deleted}
 
 
@@ -253,7 +274,7 @@ def load_generations() -> list[dict]:
     conn = get_db()
     rows = conn.execute(
         "SELECT id, type, prompt, filename, width, height, aspect_ratio, duration, "
-        "parent_id, favorite, character, voice, metadata, created, last_updated FROM generations ORDER BY created DESC"
+        "parent_id, favorite, character, voice, ident, transmission, metadata, created, last_updated FROM generations ORDER BY created DESC"
     ).fetchall()
     conn.close()
 

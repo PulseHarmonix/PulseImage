@@ -9,6 +9,10 @@ import type {
   StoryDetail,
   StorySummary,
   TtsEngine,
+  TvChannelResponse,
+  TvShowDetail,
+  TvShowState,
+  TvShowSummary,
 } from '../types'
 
 export const queryKeys = {
@@ -23,6 +27,10 @@ export const queryKeys = {
   characters: ['characters'] as const,
   stories: ['stories'] as const,
   story: (id: string) => ['stories', id] as const,
+  tvShows: ['tv', 'shows'] as const,
+  tvShow: (id: string) => ['tv', 'shows', id] as const,
+  tvShowState: (id: string) => ['tv', 'shows', id, 'state'] as const,
+  tvChannel: ['tv', 'channel'] as const,
 }
 
 export function useHistory(options?: { refetchInterval?: number | false }) {
@@ -168,5 +176,41 @@ export function useStory(id?: string | null) {
     queryFn: () => apiGet<StoryDetail>(`/stories/${id}`),
     enabled: Boolean(id),
     staleTime: 5_000,
+  })
+}
+
+export function useTvShows() {
+  return useQuery({
+    queryKey: queryKeys.tvShows,
+    queryFn: () => apiGet<{ shows: TvShowSummary[] }>('/tv/shows'),
+    staleTime: 5_000,
+  })
+}
+
+export function useTvShow(id?: string | null) {
+  return useQuery({
+    queryKey: queryKeys.tvShow(id ?? ''),
+    queryFn: () => apiGet<TvShowDetail>(`/tv/shows/${id}`),
+    enabled: Boolean(id),
+    staleTime: 5_000,
+  })
+}
+
+export function useTvShowState(id?: string | null, refetchInterval?: number | false) {
+  return useQuery({
+    queryKey: queryKeys.tvShowState(id ?? ''),
+    queryFn: () => apiGet<TvShowState>(`/tv/shows/${id}/state`, { cache: 'no-store' }),
+    enabled: Boolean(id),
+    staleTime: 0,
+    refetchInterval: refetchInterval ?? false,
+  })
+}
+
+export function useTvChannel(refetchInterval?: number | false) {
+  return useQuery({
+    queryKey: queryKeys.tvChannel,
+    queryFn: () => apiGet<TvChannelResponse>('/tv/channel', { cache: 'no-store' }),
+    staleTime: 0,
+    refetchInterval: refetchInterval ?? false,
   })
 }

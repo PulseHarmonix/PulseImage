@@ -10,9 +10,13 @@ import {
   Loader2,
   Maximize2,
   Music2,
+  Pencil,
+  Radio,
+  Scissors,
   Sparkles,
   Star,
   Trash2,
+  Tv,
   User,
   Video,
   Volume2,
@@ -54,7 +58,7 @@ import {
   titleFromPrompt,
   uid,
 } from '../../lib/utils'
-import { Badge, Button, IconButton } from '../ui'
+import { Badge, Button, Dialog, DialogContent, IconButton, Input } from '../ui'
 import { ScorePanel } from '../music/ScorePanel'
 import { CharacterProfileEditor } from './CharacterProfileEditor'
 import type {
@@ -82,6 +86,9 @@ export function AssetInspector() {
   const [busyAction, setBusyAction] = useState<null | 'upscale' | 'variations' | 'video'>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [scoreAssetId, setScoreAssetId] = useState<string | null>(null)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameValue, setRenameValue] = useState('')
+  const [renaming, setRenaming] = useState(false)
   const busy = busyAction !== null
 
   const assets = useMemo(() => history.data ?? [], [history.data])
@@ -178,7 +185,7 @@ export function AssetInspector() {
     if (next) openInspector(next.id)
   }
 
-  const toggle = async (key: 'favorite' | 'character' | 'voice' | 'music') => {
+  const toggle = async (key: 'favorite' | 'character' | 'ident' | 'transmission' | 'voice' | 'music') => {
     const value = key === 'music' ? !isMusic : !asset[key]
     try {
       await apiUpdateGeneration(asset.id, { [key]: value })
@@ -192,6 +199,32 @@ export function AssetInspector() {
         description: error instanceof Error ? error.message : undefined,
         tone: 'error',
       })
+    }
+  }
+
+  const openRename = () => {
+    setRenameValue(assetDisplayName(asset))
+    setRenameOpen(true)
+  }
+
+  const renameAsset = async () => {
+    const name = renameValue.trim()
+    if (!name || renaming) return
+    setRenaming(true)
+    try {
+      await apiUpdateGeneration(asset.id, { name })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.history })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.characters })
+      setRenameOpen(false)
+      toast({ title: 'Asset renamed', tone: 'success' })
+    } catch (error) {
+      toast({
+        title: 'Rename failed',
+        description: error instanceof Error ? error.message : undefined,
+        tone: 'error',
+      })
+    } finally {
+      setRenaming(false)
     }
   }
 
@@ -624,6 +657,9 @@ export function AssetInspector() {
             <Button variant="soft" icon={<ArrowUpRight className="size-3.5" />} onClick={toPrompt}>
               To Prompt
             </Button>
+            <Button variant="outline" icon={<Pencil className="size-3.5" />} onClick={openRename}>
+              Rename
+            </Button>
             {type === 'audio' ? (
               <Button
                 variant="soft"
@@ -666,6 +702,18 @@ export function AssetInspector() {
                 disabled={busy || upscaleDone}
               >
                 {upscaleDone ? 'Upscaled' : `Upscale ${activeUpscaleFactor}×`}
+              </Button>
+            ) : null}
+            {type === 'video' ? (
+              <Button
+                variant="outline"
+                icon={<Scissors className="size-3.5" />}
+                onClick={() => {
+                  openInspector(null)
+                  navigate(`/trim?video=${encodeURIComponent(asset.id)}`)
+                }}
+              >
+                Trim
               </Button>
             ) : null}
             {type === 'image' ? (
@@ -714,6 +762,24 @@ export function AssetInspector() {
                 onClick={() => void toggle('character')}
               >
                 Character
+              </Button>
+            ) : null}
+            {type === 'image' || type === 'video' ? (
+              <Button
+                variant={asset.ident ? 'soft' : 'outline'}
+                icon={<Tv className="size-3.5" />}
+                onClick={() => void toggle('ident')}
+              >
+                Ident
+              </Button>
+            ) : null}
+            {type === 'image' || type === 'video' ? (
+              <Button
+                variant={asset.transmission ? 'soft' : 'outline'}
+                icon={<Radio className="size-3.5" />}
+                onClick={() => void toggle('transmission')}
+              >
+                Transmission
               </Button>
             ) : null}
             {type === 'audio' ? (
@@ -938,6 +1004,36 @@ export function AssetInspector() {
         </div>
       </div>
     ) : null}
+    <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+      <DialogContent
+        title="Rename asset"
+        description="Change the display name used in the Library and character lists."
+        className="max-w-md"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void renameAsset()
+          }}
+        >
+          <Input
+            autoFocus
+            value={renameValue}
+            onChange={(event) => setRenameValue(event.target.value)}
+            placeholder="Asset name"
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setRenameOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" busy={renaming} disabled={!renameValue.trim()}>
+              Save name
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
     </>
   )
 }

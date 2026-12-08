@@ -73,6 +73,26 @@ export async function apiPost<T>(path: string, body?: unknown, init?: RequestIni
   return parseResponse<T>(response)
 }
 
+export async function apiPatch<T>(path: string, body?: unknown, init?: RequestInit): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    ...init,
+    method: 'PATCH',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  return parseResponse<T>(response)
+}
+
+export function streamPageUrl(_showId?: string): string {
+  const path = '/tv/stream'
+  if (isTauri) return `http://127.0.0.1:8000${path}`
+  return `${window.location.origin}${path}`
+}
+
 export async function apiUpload(file: File): Promise<{ filename?: string; type?: string; error?: string }> {
   const form = new FormData()
   form.append('file', file)

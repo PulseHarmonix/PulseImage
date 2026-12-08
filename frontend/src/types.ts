@@ -128,6 +128,8 @@ export interface Asset {
   last_updated?: string
   favorite?: boolean
   character?: boolean
+  ident?: boolean
+  transmission?: boolean
   voice?: boolean
   children?: string[]
 }
@@ -485,4 +487,88 @@ export interface StoryDetail {
   story: Story
   cast: StoryCast[]
   scenes: StoryScene[]
+}
+
+export interface TvShowSettings {
+  loop: boolean
+  logo_enabled: boolean
+  logo_asset_id: string
+  logo_filename: string
+  logo_transparent_filename: string
+  logo_opacity: number
+  logo_x: number
+  logo_y: number
+  logo_size: number
+}
+
+export type TvShowRole = 'normal' | 'pause' | 'fault'
+
+export interface TvShowSummary {
+  id: string
+  title: string
+  role: TvShowRole
+  settings: TvShowSettings
+  revision: number
+  item_count: number
+  total_duration: number
+  created?: string
+  last_updated?: string
+}
+
+export type TvShow = TvShowSummary
+
+export interface TvShowItem {
+  id: string
+  show_id: string
+  item_number: number
+  asset_id: string
+  filename: string
+  duration: number
+  start_caption: string
+  end_caption: string
+  start_subcaption: string
+  end_subcaption: string
+  name?: string
+  prompt?: string
+  asset_type?: AssetType
+  asset_exists?: boolean
+}
+
+export interface TvShowDetail {
+  show: TvShow
+  items: TvShowItem[]
+}
+
+export interface TvShowState {
+  revision: number
+  settings: TvShowSettings
+  item_ids: string[]
+  last_updated?: string
+}
+
+export type TvChannelMode = 'off_air' | 'normal' | 'pause' | 'fault'
+
+export interface TvChannelState {
+  mode: TvChannelMode
+  version: number
+  server_time: number
+  show: TvShow | null
+  item: TvShowItem | null
+  offset_seconds: number
+  resume_available: boolean
+  resume_show_id: string | null
+  resume_item_id: string | null
+  resume_offset: number
+  pause_show_id: string | null
+  fault_show_id: string | null
+  hls_url: string
+  hls_session_id: string
+  hls_item_id: string
+  hls_mode: TvChannelMode | ''
+  hls_started_at: number
+}
+
+export interface TvChannelResponse {
+  success: boolean
+  channel: TvChannelState
 }

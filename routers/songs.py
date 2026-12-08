@@ -4,6 +4,10 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from services.music_generator_service import (
+    get_music_generator_state,
+    save_music_generator_state,
+)
 from services.yue2_service import generate_cover, generate_song, get_yue2_capabilities
 
 router = APIRouter()
@@ -13,6 +17,13 @@ router = APIRouter()
 async def songs_capabilities():
     """Return YuE2 node availability and ComfyUI connectivity."""
     return await get_yue2_capabilities()
+
+
+@router.get("/songs/generator-state")
+async def songs_generator_state():
+    """Return the latest submitted Music Generator setup."""
+    state = get_music_generator_state()
+    return {"success": True, "state": state}
 
 
 @router.post("/songs/generate")
@@ -50,6 +61,8 @@ async def songs_generate(request: Request):
             abc_repetition_penalty=data.get("abc_repetition_penalty", 1.005),
             abc_penalty_window=data.get("abc_penalty_window", 100),
         )
+        if result.get("success"):
+            save_music_generator_state(data, result.get("asset_id", ""))
         return result
     except Exception as e:
         return {"success": False, "error": str(e)}

@@ -14,10 +14,12 @@ import {
   Music2,
   PanelLeftClose,
   PanelLeftOpen,
+  Scissors,
   Settings,
   Shield,
-  Sparkles,
-  Video,
+   Sparkles,
+   Tv,
+   Video,
   Wrench,
   X,
 } from 'lucide-react'
@@ -41,8 +43,10 @@ const workspaceNav = [
   { label: 'Music', icon: Music2, to: '/songs' },
   { label: 'Player', icon: ListMusic, to: '/player' },
   { label: 'Music Video', icon: AudioLines, to: '/music' },
+  { label: 'TV Mode', icon: Tv, to: '/tv' },
   { label: 'Motion', icon: Camera, to: '/motion' },
   { label: 'Single Frame', icon: Frame, to: '/frames' },
+  { label: 'Trim', icon: Scissors, to: '/trim' },
   { label: 'Video Audio', icon: AudioWaveform, to: '/video-audio' },
   { label: 'Voices', icon: Mic2, to: '/voices' },
 ]
@@ -95,9 +99,17 @@ export function Sidebar() {
   const openFrames = () => {
     const asset = history.data?.find((item) => item.id === inspectorId)
     const video =
-      asset && (asset.type === 'video' || asset.filename?.endsWith('.mp4')) ? asset : null
+      asset && (asset.type === 'video' || asset.filename?.toLowerCase().endsWith('.mp4')) ? asset : null
     openInspector(null)
     navigate(video ? `/frames?video=${encodeURIComponent(video.id)}` : '/frames')
+  }
+
+  const openTrim = () => {
+    const asset = history.data?.find((item) => item.id === inspectorId)
+    const video =
+      asset && (asset.type === 'video' || asset.filename?.toLowerCase().endsWith('.mp4')) ? asset : null
+    openInspector(null)
+    navigate(video ? `/trim?video=${encodeURIComponent(video.id)}` : '/trim')
   }
 
   return (
@@ -174,6 +186,22 @@ export function Sidebar() {
                     className={cn(
                       navItemClass,
                       location.pathname === '/frames' && navActiveClass,
+                    )}
+                    title={collapsed ? item.label : undefined}
+                  >
+                    <Icon className="size-[17px] shrink-0" />
+                    {!collapsed ? <span>{item.label}</span> : null}
+                  </button>
+                )
+              }
+              if (item.to === '/trim') {
+                return (
+                  <button
+                    key={item.label}
+                    onClick={openTrim}
+                    className={cn(
+                      navItemClass,
+                      location.pathname === '/trim' && navActiveClass,
                     )}
                     title={collapsed ? item.label : undefined}
                   >

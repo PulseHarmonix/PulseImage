@@ -78,3 +78,6 @@ frontend/.vite/
 
 # MCP downloads
 exports/
+
+# TV broadcast HLS output
+hls/

@@ -4,10 +4,12 @@ import {
   AudioLines,
   Image as ImageIcon,
   Mic2,
+  Radio,
   RefreshCcw,
   Search,
   Star,
   Trash2,
+  Tv,
   User,
   Video,
 } from 'lucide-react'
@@ -62,7 +64,7 @@ export function LibraryEditor() {
 
   const visible = filtered.slice(0, limit)
 
-  const toggle = async (asset: Asset, key: 'favorite' | 'character' | 'voice') => {
+  const toggle = async (asset: Asset, key: 'favorite' | 'character' | 'ident' | 'transmission' | 'voice') => {
     const value = !asset[key]
     setBusyId(asset.id)
     try {
@@ -207,6 +209,26 @@ export function LibraryEditor() {
                         onClick={() => void toggle(asset, 'character')}
                       >
                         <User className="size-3.5" />
+                      </FlagButton>
+                    ) : null}
+                    {type === 'image' || type === 'video' ? (
+                      <FlagButton
+                        active={Boolean(asset.ident)}
+                        disabled={busy}
+                        label="Ident"
+                        onClick={() => void toggle(asset, 'ident')}
+                      >
+                        <Tv className="size-3.5" />
+                      </FlagButton>
+                    ) : null}
+                    {type === 'image' || type === 'video' ? (
+                      <FlagButton
+                        active={Boolean(asset.transmission)}
+                        disabled={busy}
+                        label="Transmission"
+                        onClick={() => void toggle(asset, 'transmission')}
+                      >
+                        <Radio className="size-3.5" />
                       </FlagButton>
                     ) : null}
                     {type === 'audio' ? (
