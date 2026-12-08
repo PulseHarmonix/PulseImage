@@ -19,7 +19,7 @@ import { apiDelete, apiPatch, apiPost, mediaUrl, streamPageUrl } from '../lib/ap
 import { queryKeys, useTvChannel, useTvShow, useTvShows } from '../lib/queries'
 import { PageContainer } from '../components/shell/PageContainer'
 import { PageHeader } from '../components/shell/PageHeader'
-import { Badge, Button, EmptyState, IconButton, Input, Select, Spinner } from '../components/ui'
+import { Badge, Button, Dialog, DialogContent, EmptyState, IconButton, Input, Select, Spinner } from '../components/ui'
 import { TvAssetPickerDialog } from '../components/tv/TvAssetPickerDialog'
 import { TvItemCard } from '../components/tv/TvItemCard'
 import { cn, formatDuration } from '../lib/utils'
@@ -137,6 +137,7 @@ export function TvModePage() {
   const [adding, setAdding] = useState(false)
   const [reordering, setReordering] = useState(false)
   const [channelBusy, setChannelBusy] = useState<string | null>(null)
+  const [previewItem, setPreviewItem] = useState<TvShowItem | null>(null)
 
   const titleRef = useRef<HTMLInputElement>(null)
   const [titleDraft, setTitleDraft] = useState('')
@@ -1058,6 +1059,7 @@ export function TvModePage() {
                         onSaveCaptions={(itemId, captions) =>
                           void saveCaptions(itemId, captions)
                         }
+                        onPreview={setPreviewItem}
                       />
                     ))
                   )}
@@ -1081,6 +1083,30 @@ export function TvModePage() {
           else void addItems(assets)
         }}
       />
+
+      <Dialog
+        open={previewItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewItem(null)
+        }}
+      >
+        {previewItem ? (
+          <DialogContent
+            className="max-w-5xl"
+            title={previewItem.name || previewItem.filename || 'Clip preview'}
+            description="Preview this show segment."
+          >
+            <video
+              key={previewItem.id}
+              src={mediaUrl(`/videos/${previewItem.filename}`)}
+              controls
+              autoPlay
+              playsInline
+              className="aspect-video w-full rounded-xl bg-black object-contain"
+            />
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </PageContainer>
   )
 }

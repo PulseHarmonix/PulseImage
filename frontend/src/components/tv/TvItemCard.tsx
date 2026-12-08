@@ -5,6 +5,7 @@ import {
   ChevronsDown,
   ChevronsUp,
   Film,
+  Play,
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
@@ -23,6 +24,7 @@ export function TvItemCard({
   onMove,
   onRemove,
   onSaveCaptions,
+  onPreview,
 }: {
   item: TvShowItem
   index: number
@@ -39,6 +41,7 @@ export function TvItemCard({
       end_subcaption: string
     },
   ) => void
+  onPreview: (item: TvShowItem) => void
 }) {
   const [start, setStart] = useState(item.start_caption)
   const [startSub, setStartSub] = useState(item.start_subcaption)
@@ -109,7 +112,19 @@ export function TvItemCard({
               <Film className="size-6" />
             </div>
           )}
-          <span className="absolute left-2 top-2 grid min-w-6 place-items-center rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
+          {!missing ? (
+            <button
+              type="button"
+              aria-label="Preview clip"
+              onClick={() => onPreview(item)}
+              className="absolute inset-0 z-10 grid place-items-center bg-black/0 transition hover:bg-black/20"
+            >
+              <span className="grid size-11 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/20 backdrop-blur transition hover:bg-black/75">
+                <Play className="size-5 fill-current" />
+              </span>
+            </button>
+          ) : null}
+          <span className="absolute left-2 top-2 z-20 grid min-w-6 place-items-center rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
             {item.item_number || index + 1}
           </span>
         </div>
