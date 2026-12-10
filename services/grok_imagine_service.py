@@ -19,6 +19,7 @@ import httpx
 
 IMAGES_FOLDER = "images"
 XAI_BASE = "https://api.x.ai/v1"
+XAI_REQUEST_TIMEOUT = 600.0
 GROK_MODEL_IDS = ("grok", "grok-quality")
 XAI_MODEL_MAP = {
     "grok": "grok-imagine-image",
@@ -199,7 +200,7 @@ async def generate_images(
     all_results: list[dict] = []
     remaining = total
     try:
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        async with httpx.AsyncClient(timeout=XAI_REQUEST_TIMEOUT) as client:
             while remaining > 0:
                 n = min(remaining, 10)  # API max per request
                 body = {
@@ -303,7 +304,7 @@ async def edit_images(
     print(f"[GROK I2I] model={body['model']} refs={len(uris)} n={n}")
 
     try:
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        async with httpx.AsyncClient(timeout=XAI_REQUEST_TIMEOUT) as client:
             r = await client.post(
                 f"{XAI_BASE}/images/edits",
                 headers={
