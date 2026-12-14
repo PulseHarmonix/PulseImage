@@ -53,6 +53,9 @@ from utils.video_workflow_utils import (
     modify_ltx25_image_to_video_workflow,
     load_base_ltx25_image_audio_to_video_workflow,
     modify_ltx25_image_audio_to_video_workflow,
+    load_base_ltx25_msr_image_audio_to_video_workflow,
+    modify_ltx25_msr_image_audio_to_video_workflow,
+    fit_ltx25_msr_dimensions,
     load_base_fasth3_text_to_video_workflow,
     modify_fasth3_text_to_video_workflow,
     load_base_fasth3_image_to_video_workflow,
@@ -202,6 +205,23 @@ async def fetch_loras_from_comfy() -> list[str]:
             return []
     except Exception as e:
         print(f"⚠️ Failed to fetch LoRAs from ComfyUI: {e}")
+        return []
+
+
+async def comfy_nodes_present(names: list[str]) -> list[str]:
+    """Return the subset of ComfyUI node class names that are currently registered."""
+    wanted = [str(name) for name in names if str(name or "").strip()]
+    if not wanted:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            res = await client.get(f"{get_comfyui_url()}/object_info")
+            if res.status_code != 200:
+                return []
+            info = res.json()
+            return [name for name in wanted if name in info]
+    except Exception as e:
+        print(f"[comfy] node check failed: {e}")
         return []
 
 
@@ -1219,6 +1239,123 @@ async def generate_single_image_audio_to_video(
 
     except Exception as e:
         print(f"[IA2V] Critical error: {e}")
+        import traceback
+        traceback.print_exc()
+        return {"success": False, "error": str(e)}
+
+
+async def generate_ltx25_msr_video(
+    ref_images: list[str],
+    audio_filename: str,
+    prompt: str,
+    resolution: str,
+    aspect_ratio: str,
+    duration: float,
+    image_roles: list[str] | None = None,
+) -> dict:
+    """Generate an LTX 2.5 MSR video from multiple reference images plus audio."""
+    print("\n>>> [LTX25 MSR] generate_ltx25_msr_video started")
+    await wait_for_comfy_queue_idle()
+
+    try:
+        comfy_refs = []
+        for filename in ref_images[:6]:
+            uploaded = await upload_image_to_comfy(filename)
+            if not uploaded:
+                return {"success": False, "error": f"Failed to upload reference image {filename}"}
+            comfy_refs.append(uploaded)
+
+        comfy_audio = await upload_audio_to_comfy(audio_filename)
+        if not comfy_audio:
+            return {"success": False, "error": "Failed to upload audio"}
+
+        width, height = fit_ltx25_msr_dimensions(
+            *get_video_dimensions(resolution, aspect_ratio)
+        )
+        base_workflow = load_base_ltx25_msr_image_audio_to_video_workflow()
+        workflow = modify_ltx25_msr_image_audio_to_video_workflow(
+            base_workflow,
+            prompt,
+            width,
+            height,
+            duration,
+            comfy_refs,
+            comfy_audio,
+            image_roles=image_roles,
+        )
+        save_node = "341"
+
+        async with httpx.AsyncClient(timeout=600.0) as client:
+            res = await post_prompt(client, workflow)
+            prompt_id = res.json().get("prompt_id")
+            if not prompt_id:
+                return {"success": False, "error": "No prompt_id"}
+
+            print(f"[LTX25 MSR] Queued. Prompt ID: {prompt_id}")
+            video_info = None
+            try:
+                max_attempts = get_generation_max_attempts()
+            except Exception:
+                max_attempts = 240
+
+            for attempt in range(max_attempts):
+                await asyncio.sleep(1)
+                if progress_idle_timed_out(get_progress_job()):
+                    await interrupt_comfy_prompt(prompt_id)
+                    return {
+                        "success": False,
+                        "error": f"Generation timed out: no progress for {get_generation_idle_timeout_seconds()}s",
+                    }
+
+                try:
+                    history = (await client.get(f"{get_comfyui_url()}/history/{prompt_id}")).json()
+                    if prompt_id in history:
+                        entry = history[prompt_id]
+                        status = entry.get("status") or {}
+                        if status.get("status_str") == "error":
+                            messages = status.get("messages") or []
+                            detail = "LTX 2.5 MSR generation failed"
+                            for message in reversed(messages):
+                                if isinstance(message, list) and len(message) > 1:
+                                    payload = message[1] if isinstance(message[1], dict) else {}
+                                    if payload.get("exception_message"):
+                                        detail = str(payload["exception_message"]).splitlines()[0]
+                                        break
+                            return {"success": False, "error": detail}
+                        outputs = entry.get("outputs", {})
+                        if attempt % 10 == 0:
+                            print(f"[LTX25 MSR] Prompt found in history (attempt {attempt}). Nodes: {list(outputs.keys())}")
+                        save_out = outputs.get(save_node) if isinstance(outputs, dict) else None
+                        if isinstance(save_out, dict):
+                            for item in save_out.get("images") or []:
+                                if isinstance(item, dict) and str(item.get("filename", "")).endswith(".mp4"):
+                                    video_info = item
+                                    break
+                        if video_info:
+                            break
+                except Exception as e:
+                    if attempt % 20 == 0:
+                        print(f"[LTX25 MSR] Polling warning: {e}")
+
+            if not video_info:
+                return {"success": False, "error": "No video output found"}
+
+            local_filename = await download_and_save_video(
+                video_info.get("filename"),
+                video_info.get("subfolder", ""),
+            )
+            if not local_filename:
+                return {"success": False, "error": "Download failed"}
+            return {
+                "success": True,
+                "local_filename": local_filename,
+                "width": width,
+                "height": height,
+                "duration": duration,
+            }
+
+    except Exception as e:
+        print(f"[LTX25 MSR] Critical error: {e}")
         import traceback
         traceback.print_exc()
         return {"success": False, "error": str(e)}

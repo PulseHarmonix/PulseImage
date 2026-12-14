@@ -239,6 +239,11 @@ def modify_image_audio_to_video_workflow(
 LTX25_T2V_PATH = os.path.join(BASE_DIR, "..", "workflows", "ltx2_5_text_to_video.json")
 LTX25_I2V_PATH = os.path.join(BASE_DIR, "..", "workflows", "ltx2_5_image_to_video.json")
 LTX25_IA2V_PATH = os.path.join(BASE_DIR, "..", "workflows", "ltx2_5_image_audio_to_video.json")
+LTX25_MSR_IA2V_PATH = os.path.join(
+    BASE_DIR, "..", "workflows", "ltx2_5_msr_image_audio_to_video.json"
+)
+LTX25_MSR_LORA = "LTX-2.5-Licon-MSR-V2.safetensors"
+LTX25_MSR_MAX_PIXELS = 1920 * 1024
 
 
 def load_base_ltx25_text_to_video_workflow() -> dict:
@@ -361,6 +366,143 @@ def modify_ltx25_image_audio_to_video_workflow(
         wf["340_305"]["inputs"]["value"] = False
     if "340_349" in wf:  # Disable built-in prompt enhancement
         wf["340_349"]["inputs"]["value"] = False
+
+    return wf
+
+
+def load_base_ltx25_msr_image_audio_to_video_workflow() -> dict:
+    """Load the LTX 2.5 MSR multi-reference + audio workflow."""
+    with open(LTX25_MSR_IA2V_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def fit_ltx25_msr_dimensions(width: int, height: int) -> tuple[int, int]:
+    """Round to 64-pixel steps and cap the MSR render size for a 24 GB 4090."""
+    w = max(64, int(round(float(width) / 64.0)) * 64)
+    h = max(64, int(round(float(height) / 64.0)) * 64)
+    if w * h > LTX25_MSR_MAX_PIXELS:
+        scale = math.sqrt(LTX25_MSR_MAX_PIXELS / float(w * h))
+        w = max(64, int(w * scale / 64.0) * 64)
+        h = max(64, int(h * scale / 64.0) * 64)
+    return w, h
+
+
+def _msr_reference_groups(
+    image_filenames: list[str],
+    image_roles: list[str] | None = None,
+) -> tuple[list[str], str | None]:
+    """Split slot refs into four subject pictures plus one optional background."""
+    filenames = [str(name) for name in (image_filenames or []) if str(name or "").strip()]
+    roles = [str(role or "").lower() for role in (image_roles or [])]
+    if len(roles) < len(filenames):
+        roles.extend([""] * (len(filenames) - len(roles)))
+
+    background = None
+    subjects: list[str] = []
+    for filename, role in zip(filenames, roles):
+        if role == "background" and background is None:
+            background = filename
+        else:
+            subjects.append(filename)
+    return subjects[:4], background
+
+
+def modify_ltx25_msr_image_audio_to_video_workflow(
+    workflow: dict,
+    prompt: str,
+    width: int,
+    height: int,
+    duration: float,
+    image_filenames: list[str],
+    audio_filename: str,
+    image_roles: list[str] | None = None,
+) -> dict:
+    """Inject multiple subject refs, stage/background and audio into LTX 2.5 MSR."""
+    wf = copy.deepcopy(workflow)
+    width, height = fit_ltx25_msr_dimensions(width, height)
+
+    for node_id in [key for key in wf if key.startswith("msr_img_")]:
+        wf.pop(node_id, None)
+
+    subjects, background = _msr_reference_groups(image_filenames, image_roles)
+    if not subjects and background:
+        subjects = [background]
+        background = None
+    if not subjects:
+        raise ValueError("LTX 2.5 MSR requires at least one reference image")
+
+    ref_nodes: list[str] = []
+    for index, filename in enumerate(subjects):
+        node_id = f"msr_ref_{index}"
+        wf[node_id] = {"class_type": "LoadImage", "inputs": {"image": filename}}
+        ref_nodes.append(node_id)
+
+    background_node = None
+    if background:
+        background_node = "msr_ref_background"
+        wf[background_node] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": background},
+        }
+
+    for guide_id in ("msr_guide_1", "msr_guide_2"):
+        guide = wf.get(guide_id)
+        if not guide:
+            continue
+        inputs = guide["inputs"]
+        for key in ("pic1", "pic2", "pic3", "pic4", "background"):
+            inputs.pop(key, None)
+        for index, node_id in enumerate(ref_nodes):
+            inputs[f"pic{index + 1}"] = [node_id, 0]
+        if background_node:
+            inputs["background"] = [background_node, 0]
+        inputs["reference_frames"] = "25"
+
+    if "msr_loader" in wf:
+        wf["msr_loader"]["inputs"]["lora_name"] = LTX25_MSR_LORA
+
+    if "276" in wf:
+        wf["276"]["inputs"]["audio"] = audio_filename
+        if "audioUI" in wf["276"]["inputs"]:
+            wf["276"]["inputs"]["audioUI"] = (
+                f"/api/view?filename={audio_filename}&type=input&subfolder=&rand={random.random()}"
+            )
+    if "340_319" in wf:
+        wf["340_319"]["inputs"]["value"] = prompt
+    if "340_330" in wf:
+        wf["340_330"]["inputs"]["value"] = int(width)
+    if "340_324" in wf:
+        wf["340_324"]["inputs"]["value"] = int(height)
+    if "340_331" in wf:
+        wf["340_331"]["inputs"]["value"] = float(duration)
+
+    for seed_node in ("340_285", "340_286"):
+        if seed_node in wf:
+            wf[seed_node]["inputs"]["noise_seed"] = random.randint(0, 2**32 - 1)
+
+    if "340_292" in wf:
+        wf["340_292"]["inputs"]["positive"] = ["msr_guide_1", 0]
+        wf["340_292"]["inputs"]["negative"] = ["msr_guide_1", 1]
+    if "340_295" in wf:
+        wf["340_295"]["inputs"]["samples"] = ["340_292", 2]
+    if "340_315" in wf:
+        wf["340_315"]["inputs"]["model"] = ["msr_loader", 0]
+        wf["340_315"]["inputs"]["positive"] = ["msr_guide_1", 0]
+        wf["340_315"]["inputs"]["negative"] = ["msr_guide_1", 1]
+    if "340_326" in wf:
+        wf["340_326"]["inputs"]["video_latent"] = ["msr_guide_1", 2]
+    if "340_290" in wf:
+        wf["340_290"]["inputs"]["model"] = ["msr_loader", 0]
+        wf["340_290"]["inputs"]["positive"] = ["msr_guide_2", 0]
+        wf["340_290"]["inputs"]["negative"] = ["msr_guide_2", 1]
+    if "340_287" in wf:
+        wf["340_287"]["inputs"]["video_latent"] = ["msr_guide_2", 2]
+    if "340_305" in wf:
+        wf["340_305"]["inputs"]["value"] = False
+    if "340_349" in wf:
+        wf["340_349"]["inputs"]["value"] = False
+    if "341" in wf:
+        wf["341"]["inputs"]["filename_prefix"] = "video/LTX25_MSR"
 
     return wf
 

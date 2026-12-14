@@ -21,6 +21,7 @@ import {
   Plus,
   RefreshCcw,
   Sparkles,
+  Square,
   Trash2,
   Users,
   Wand2,
@@ -216,6 +217,13 @@ function modelLabel(model?: string): string {
   return modelOptions.find((option) => option.value === (model || ''))?.label || 'App default'
 }
 
+function formatFrameTime(seconds: number, fps = 24): string {
+  const totalFrames = Math.max(0, Math.round(seconds * fps))
+  const wholeSeconds = Math.floor(totalFrames / fps)
+  const frames = totalFrames % fps
+  return `${formatDuration(wholeSeconds) || '0s'} ${frames}f`
+}
+
 type TimelineDragMode = 'move' | 'start' | 'end'
 
 interface TimelineDrag {
@@ -382,6 +390,157 @@ function TimelineSegment({
         aria-hidden
       />
     </span>
+  )
+}
+
+function TrackMonitorClip({
+  segment,
+  playhead,
+  playing,
+  generating,
+  progress,
+  onSelect,
+}: {
+  segment: Segment
+  playhead: number
+  playing: boolean
+  generating: boolean
+  progress: number
+  onSelect: () => void
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const offset = Math.max(0, playhead - segment.start_time)
+  const ready = Boolean(segment.video_filename)
+
+  const syncVideo = () => {
+    const video = videoRef.current
+    if (!video) return
+    if (Math.abs(video.currentTime - offset) > 0.2) {
+      try {
+        video.currentTime = offset
+      } catch {}
+    }
+    if (playing) {
+      if (video.paused) void video.play().catch(() => undefined)
+    } else if (!video.paused) {
+      video.pause()
+    }
+  }
+
+  useEffect(() => {
+    syncVideo()
+  }, [segment.id, segment.video_filename, offset, playing])
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className="w-full min-w-0 rounded-lg border border-line/70 bg-black/30 p-1 text-left transition hover:border-line-strong"
+    >
+      <div className="relative aspect-video overflow-hidden rounded-md bg-black">
+        {ready && segment.video_filename ? (
+          <video
+            ref={videoRef}
+            src={mediaUrl(`/videos/${segment.video_filename}`)}
+            muted
+            playsInline
+            preload="metadata"
+            onLoadedMetadata={syncVideo}
+            className="size-full object-cover"
+          />
+        ) : (
+          <div className="flex size-full flex-col items-center justify-center gap-1 text-text-3">
+            {generating ? <Loader2 className="size-4 animate-spin" /> : <Film className="size-4" />}
+            <span className="text-[9px]">
+              {generating ? `${Math.round(progress)}%` : 'Not generated'}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        <span className="truncate text-[9px] text-text-3">
+          {formatDuration(segment.start_time)} - {formatDuration(segment.end_time)}
+        </span>
+        <Badge
+          tone={
+            segment.status === 'error' || segment.error
+              ? 'danger'
+              : ready
+                ? 'success'
+                : generating
+                  ? 'warning'
+                  : 'default'
+          }
+        >
+          {segment.status === 'error' || segment.error
+            ? 'Error'
+            : ready
+              ? 'Ready'
+              : generating
+                ? 'Rendering'
+                : 'Missing'}
+        </Badge>
+      </div>
+    </button>
+  )
+}
+
+function TrackMonitorCard({
+  slot,
+  segments,
+  playhead,
+  playing,
+  activeSegments,
+  segmentProgress,
+  onSelect,
+}: {
+  slot: Slot
+  segments: Segment[]
+  playhead: number
+  playing: boolean
+  activeSegments: Record<string, boolean>
+  segmentProgress: Record<string, number>
+  onSelect: (segment?: Segment) => void
+}) {
+  const readySegments = segments.filter((segment) => Boolean(segment.video_filename))
+  const displaySegments = readySegments.length ? readySegments : segments.slice(0, 1)
+
+  return (
+    <div className="min-w-0 rounded-xl border border-line bg-black/20 p-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[10px] font-medium text-text">{slot.name}</span>
+        <Badge>{segments.length} shot{segments.length === 1 ? '' : 's'}</Badge>
+      </div>
+      <div
+        className={cn(
+          'mt-1.5 grid gap-1.5',
+          displaySegments.length > 1 ? 'grid-cols-2' : 'grid-cols-1',
+        )}
+      >
+        {displaySegments.length ? (
+          displaySegments.map((segment) => (
+            <TrackMonitorClip
+              key={segment.id}
+              segment={segment}
+              playhead={playhead}
+              playing={playing}
+              generating={Boolean(activeSegments[segment.id])}
+              progress={segmentProgress[segment.id] ?? 0}
+              onSelect={() => onSelect(segment)}
+            />
+          ))
+        ) : (
+          <button
+            type="button"
+            onClick={() => onSelect()}
+            className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg border border-line/70 bg-black/30 text-text-3 transition hover:border-line-strong"
+          >
+            <Film className="size-4" />
+            <span className="text-[9px]">No shot at frame</span>
+          </button>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -747,8 +906,11 @@ export function MusicVideoPage() {
   const [sectionDraft, setSectionDraft] = useState<SectionTiming[]>([])
   const [playingSegmentId, setPlayingSegmentId] = useState<string | null>(null)
   const [playingSong, setPlayingSong] = useState(false)
+  const [playhead, setPlayhead] = useState(0)
+  const [showTrackMonitor, setShowTrackMonitor] = useState(false)
   const sectionAudioRef = useRef<HTMLAudioElement | null>(null)
   const songAudioRef = useRef<HTMLAudioElement | null>(null)
+  const scrubRef = useRef<{ rect: DOMRect; wasPlaying: boolean } | null>(null)
 
   const projectsQuery = useQuery({
     queryKey: ['music', 'projects'],
@@ -763,6 +925,7 @@ export function MusicVideoPage() {
   })
   const project = projectQuery.data
   const slots = project?.slots ?? []
+  const monitorSlots = slots.filter((slot) => (slot.segments ?? []).length > 0)
   const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) ?? slots[0]
 
   useEffect(() => {
@@ -838,6 +1001,12 @@ export function MusicVideoPage() {
   const projectModel = project?.settings?.model || defaultProjectModel
   const resolutionOptions = videoResolutionsFor(projectModel)
   const segmentMaxDuration = projectModel === 'fasth3' ? 15 : 40
+  const playheadPercent =
+    duration > 0 ? Math.max(0, Math.min(100, (playhead / duration) * 100)) : 0
+  const segmentsForSlotAtPlayhead = (slot: Slot) =>
+    (slot.segments ?? []).filter(
+      (segment) => playhead >= segment.start_time && playhead < segment.end_time,
+    )
 
   useEffect(() => {
     return () => {
@@ -851,6 +1020,7 @@ export function MusicVideoPage() {
     songAudioRef.current?.pause()
     setPlayingSegmentId(null)
     setPlayingSong(false)
+    setPlayhead(0)
   }, [project?.id, project?.audio?.filename])
 
   useEffect(() => {
@@ -874,6 +1044,25 @@ export function MusicVideoPage() {
       audio.removeEventListener('ended', onEnded)
     }
   }, [playingSegmentId, allSegments])
+
+  useEffect(() => {
+    if (!playingSong) return
+    let frame = 0
+    const tick = () => {
+      const player = songAudioRef.current
+      if (player) {
+        const next = Math.min(duration, player.currentTime)
+        setPlayhead(Math.max(0, next))
+        if (player.ended || (duration > 0 && player.currentTime >= duration - 0.05)) {
+          player.pause()
+          setPlayingSong(false)
+        }
+      }
+      frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [playingSong, duration])
 
   const batch = batchState?.projectId === project?.id ? batchState : null
   const totalSegments = allSegments.length
@@ -1077,15 +1266,11 @@ export function MusicVideoPage() {
     }
   }
 
-  const toggleSong = () => {
+  const ensureSongAudio = () => {
     const filename = project?.audio?.filename
-    if (!filename) {
-      toast({ title: 'Set an audio track first', tone: 'warning' })
-      return
-    }
-
-    let player = songAudioRef.current
+    if (!filename) return null
     const source = mediaUrl(`/audio/${filename}`)
+    let player = songAudioRef.current
     if (!player) {
       player = new Audio(source)
       player.preload = 'auto'
@@ -1097,24 +1282,81 @@ export function MusicVideoPage() {
       player.src = source
       player.currentTime = 0
       setPlayingSong(false)
+      setPlayhead(0)
     }
+    return player
+  }
 
-    if (playingSong) {
-      player.pause()
-      setPlayingSong(false)
+  const seekTimeline = (seconds: number) => {
+    const next = Math.max(0, Math.min(duration, seconds))
+    setPlayhead(next)
+    const player = songAudioRef.current
+    if (player) player.currentTime = next
+  }
+
+  const playTimeline = () => {
+    const player = ensureSongAudio()
+    if (!player) {
+      toast({ title: 'Set an audio track first', tone: 'warning' })
       return
     }
-
     sectionAudioRef.current?.pause()
     setPlayingSegmentId(null)
-    if (player.ended || (Number.isFinite(player.duration) && player.currentTime >= player.duration - 0.05)) {
-      player.currentTime = 0
-    }
+    const start = playhead >= duration - 0.05 ? 0 : playhead
+    if (start === 0) setPlayhead(0)
+    player.currentTime = start
     setPlayingSong(true)
     void player.play().catch((error: unknown) => {
       setPlayingSong(false)
       showError('Could not play song', error)
     })
+  }
+
+  const pauseTimeline = () => {
+    songAudioRef.current?.pause()
+    setPlayingSong(false)
+  }
+
+  const stopTimeline = () => {
+    songAudioRef.current?.pause()
+    setPlayingSong(false)
+    setPlayhead(0)
+    if (songAudioRef.current) songAudioRef.current.currentTime = 0
+  }
+
+  const toggleSong = () => {
+    if (playingSong) pauseTimeline()
+    else playTimeline()
+  }
+
+  const startTimelineScrub = (event: ReactPointerEvent<HTMLElement>) => {
+    event.preventDefault()
+    const rect = event.currentTarget.getBoundingClientRect()
+    const wasPlaying = playingSong
+    scrubRef.current = { rect, wasPlaying }
+
+    const move = (pointer: globalThis.PointerEvent) => {
+      const current = scrubRef.current
+      if (!current) return
+      const ratio = Math.max(0, Math.min(1, (pointer.clientX - current.rect.left) / Math.max(current.rect.width, 1)))
+      seekTimeline(ratio * duration)
+    }
+
+    const finish = () => {
+      const current = scrubRef.current
+      scrubRef.current = null
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      if (current?.wasPlaying) {
+        void songAudioRef.current?.play().catch(() => setPlayingSong(false))
+      }
+    }
+
+    move(event.nativeEvent)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
   }
 
   const toggleSectionAudio = (segment: Segment) => {
@@ -1997,10 +2239,55 @@ export function MusicVideoPage() {
                   </div>
                 </div>
 
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                  <Button
+                    variant={playingSong ? 'soft' : 'outline'}
+                    size="sm"
+                    disabled={!project.audio?.filename}
+                    onClick={playTimeline}
+                    icon={<Play className="size-3.5" />}
+                  >
+                    Play
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!playingSong}
+                    onClick={pauseTimeline}
+                    icon={<Pause className="size-3.5" />}
+                  >
+                    Pause
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!project.audio?.filename}
+                    onClick={stopTimeline}
+                    icon={<Square className="size-3" />}
+                  >
+                    Stop
+                  </Button>
+                  <span className="rounded-lg border border-line bg-black/30 px-2.5 py-1.5 font-mono text-[10px] tabular-nums text-text-2">
+                    {formatFrameTime(playhead)} / {formatFrameTime(duration)}
+                  </span>
+                  <Button
+                    variant={showTrackMonitor ? 'soft' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowTrackMonitor((current) => !current)}
+                    icon={showTrackMonitor ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                  >
+                    Tracks
+                  </Button>
+                </div>
+
                 <div className="mt-4 space-y-1.5">
                   <div className="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-2">
                     <span />
-                    <div className="relative h-4 text-[8px] text-text-3">
+                    <div
+                      className="relative h-5 cursor-ew-resize touch-none text-[8px] text-text-3"
+                      onPointerDown={startTimelineScrub}
+                      aria-label="Timeline playhead"
+                    >
                       {[0, 25, 50, 75, 100].map((percent) => (
                         <span
                           key={percent}
@@ -2010,6 +2297,14 @@ export function MusicVideoPage() {
                           {formatDuration((duration * percent) / 100) || '0s'}
                         </span>
                       ))}
+                      <span
+                        className="pointer-events-none absolute inset-y-0 z-20 w-px bg-lime shadow-[0_0_6px_rgba(215,255,63,0.8)]"
+                        style={{ left: `${playheadPercent}%` }}
+                      />
+                      <span
+                        className="pointer-events-none absolute top-3.5 z-30 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-lime ring-2 ring-bg"
+                        style={{ left: `${playheadPercent}%` }}
+                      />
                     </div>
                   </div>
                   {slots.map((slot) => (
@@ -2042,6 +2337,9 @@ export function MusicVideoPage() {
                       <button
                         data-timeline-track
                         onClick={() => setSelectedSlotId(slot.id)}
+                        onPointerDown={(event) => {
+                          if (event.target === event.currentTarget) startTimelineScrub(event)
+                        }}
                         className={cn(
                           'relative h-7 overflow-hidden rounded-md border bg-black/35 transition',
                           selectedSlot?.id === slot.id ? 'border-lime/30' : 'border-line',
@@ -2065,6 +2363,10 @@ export function MusicVideoPage() {
                             onCommit={(updates) => void updateSegment(segment, updates)}
                           />
                         ))}
+                        <span
+                          className="pointer-events-none absolute inset-y-0 z-30 w-px bg-lime shadow-[0_0_5px_rgba(215,255,63,0.75)]"
+                          style={{ left: `${playheadPercent}%` }}
+                        />
                       </button>
                     </div>
                   ))}
@@ -2074,6 +2376,46 @@ export function MusicVideoPage() {
                     </p>
                   ) : null}
                 </div>
+
+                {showTrackMonitor ? (
+                  <div className="mt-3 rounded-xl border border-line bg-black/20 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-medium text-text">Track monitor</p>
+                        <p className="text-[9px] text-text-3">
+                          All tracks at the playhead. Showing every overlapping generated video.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge>{monitorSlots.length} tracks</Badge>
+                        <Badge tone="lime">{formatFrameTime(playhead)}</Badge>
+                      </div>
+                    </div>
+                    {monitorSlots.length > 0 ? (
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                        {monitorSlots.map((slot) => (
+                          <TrackMonitorCard
+                            key={slot.id}
+                            slot={slot}
+                            segments={segmentsForSlotAtPlayhead(slot)}
+                            playhead={playhead}
+                            playing={playingSong}
+                            activeSegments={activeSegments}
+                            segmentProgress={segmentProgress}
+                            onSelect={(segment) => {
+                              setSelectedSlotId(slot.id)
+                              if (segment) setSelectedSegmentId(segment.id)
+                            }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 py-4 text-center text-[10px] text-text-3">
+                        No tracks with segments yet.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -2243,9 +2585,9 @@ export function MusicVideoPage() {
                             Maximum {MAX_SLOT_IMAGES} reference images.
                           </p>
                         ) : null}
-                        {projectModel !== 'fasth3' && selectedSlotImages.length > 1 ? (
+                        {projectModel !== 'fasth3' && projectModel !== 'ltx25' && selectedSlotImages.length > 1 ? (
                           <p className="text-[10px] text-warning">
-                            Multiple reference images require FastH3.
+                            Multiple reference images require FastH3 or LTX 2.5 MSR.
                           </p>
                         ) : null}
                       </div>

@@ -55,6 +55,7 @@ const REQUIRED_WORKFLOW_MODELS: Record<ModelCategory, string[]> = {
     'gemma-3-12b-it-abliterated_lora_rank64_bf16.safetensors',
     'Qwen-Image-2512-Lightning-4steps-V1.0-fp32.safetensors',
     'ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors',
+    'LTX-2.5-Licon-MSR-V2.safetensors',
   ],
   vaes: [
     'full_encoder_small_decoder.safetensors',
@@ -101,6 +102,15 @@ const categoryLabels: Record<ModelCategory, string> = {
   recavsr: 'ReCaVSR assets',
 }
 
+interface MsrStatus {
+  available?: boolean
+  lora?: string
+  lora_present?: boolean
+  nodes?: string[]
+  nodes_present?: string[]
+  nodes_ok?: boolean
+}
+
 interface ComfyModels {
   connected?: boolean
   checkpoints?: string[]
@@ -110,6 +120,7 @@ interface ComfyModels {
   upscalers?: string[]
   audio?: string[]
   recavsr?: string[]
+  msr?: MsrStatus
   error?: string
 }
 
@@ -200,6 +211,7 @@ export function ModelsPage() {
         : 'Ready'
   const relayHint = !relayStatus ? 'Checking' : relayStatus.available ? 'Ready' : 'Unavailable'
   const stemStatus = stems.data
+  const msr = models.msr
   const enhancers = data?.prompt_enhancers ?? []
   const stemLabel = !stemStatus
     ? 'Checking'
@@ -326,6 +338,48 @@ export function ModelsPage() {
               <option value="i2v">FastH3 First frame</option>
             </Select>
           </div>
+        </Panel>
+        <Panel icon={<Sparkles className="size-4" />} title="LTX 2.5 MSR" subtitle="Multi-reference video">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-line bg-white/[0.02] p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium">Status</p>
+              <p className="mt-0.5 text-[10px] text-text-3">
+                {msr?.available
+                  ? 'MSR loader, guide and LoRA are ready for multi-reference LTX 2.5.'
+                  : msr
+                    ? 'Install the MSR custom node and V2 LoRA, then restart ComfyUI.'
+                    : 'Checking ComfyUI...'}
+              </p>
+            </div>
+            <Badge tone={!msr ? 'default' : msr.available ? 'success' : 'danger'}>
+              {!msr ? 'Checking' : msr.available ? 'Ready' : 'Unavailable'}
+            </Badge>
+          </div>
+          <div className="mt-3 space-y-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+              <span className="text-text-3">LoRA</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-mono text-[10px] text-text-2">
+                  {msr?.lora || 'LTX-2.5-Licon-MSR-V2.safetensors'}
+                </span>
+                <Badge tone={msr?.lora_present ? 'success' : 'danger'}>
+                  {msr?.lora_present ? 'Present' : 'Missing'}
+                </Badge>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+              <span className="text-text-3">Custom node</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-mono text-[10px] text-text-2">ComfyUI-LTX2.5-MSR</span>
+                <Badge tone={msr?.nodes_ok ? 'success' : 'danger'}>
+                  {msr?.nodes_ok ? 'Present' : 'Missing'}
+                </Badge>
+              </div>
+            </div>
+          </div>
+          <p className="mt-2 text-[10px] text-text-3">
+            Used automatically for LTX 2.5 segments with multiple reference images.
+          </p>
         </Panel>
         <Panel icon={<AudioLines className="size-4" />} title="Speech engines" subtitle="Local TTS backends">
           <div className="grid gap-2 sm:grid-cols-2">

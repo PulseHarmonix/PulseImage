@@ -390,6 +390,15 @@ export type StoryShotStatus =
   | 'ready'
   | 'error'
 
+export interface StoryReferenceKit {
+  backgrounds: string[]
+  props: string[]
+  references: string[]
+  default_background_id: string
+  default_prop_ids: string[]
+  default_character_ids: string[]
+}
+
 export interface StorySettings {
   video_model: 'fasth3'
   resolution: string
@@ -397,6 +406,7 @@ export interface StorySettings {
   style: string
   target_duration: number
   image_model?: string
+  reference_kit?: StoryReferenceKit
 }
 
 export interface Story {

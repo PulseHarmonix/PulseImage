@@ -48,6 +48,7 @@ from services.comfy_service import (
     generate_single_image_audio_to_video,
     generate_single_image_to_video,
     generate_fasth3_multi_ref_video,
+    generate_ltx25_msr_video,
     free_comfyui_memory,
     should_free_vram_for_video,
 )
@@ -456,14 +457,19 @@ async def generate_music_segment(segment_id: str, request: Request):
     duration = float(end) - float(start)
 
     try:
-        if video_model != "fasth3" and len(image_filenames) > 1:
-            if follow_on:
-                err = (
-                    "Multiple reference images are not supported for LTX follow-on "
-                    "segments; use FastH3 or a single reference image."
-                )
-            else:
-                err = "Multiple reference images require the FastH3 model."
+        use_ltx25_msr = (
+            video_model == "ltx"
+            and ltx_version == "2.5"
+            and len(image_filenames) > 1
+        )
+
+        if len(image_filenames) > 1 and video_model != "fasth3" and not use_ltx25_msr:
+            err = "Multiple reference images require FastH3 or LTX 2.5 with the MSR extension."
+            set_segment_status(segment_id, "error", err)
+            return {"success": False, "error": err}
+
+        if use_ltx25_msr and follow_on:
+            err = "Multi-reference LTX 2.5 segments do not support follow-on."
             set_segment_status(segment_id, "error", err)
             return {"success": False, "error": err}
 
@@ -503,6 +509,16 @@ async def generate_music_segment(segment_id: str, request: Request):
                     audio_mode="music",
                     ref_video_filename=temp_video_filename if follow_on_video else None,
                     ref_image_size="match" if follow_on_video else "max",
+                )
+            elif use_ltx25_msr:
+                result = await generate_ltx25_msr_video(
+                    image_filenames,
+                    trimmed_filename,
+                    prompt,
+                    resolution,
+                    aspect_ratio,
+                    duration,
+                    image_roles=image_roles,
                 )
             elif follow_on_i2v:
                 result = await generate_single_image_to_video(

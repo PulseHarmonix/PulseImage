@@ -180,9 +180,24 @@ async def get_comfy_models():
     Returns {connected: bool, checkpoints: [...], loras: [...], vaes: [...], clips: [...], upscalers: [...] }
     """
     try:
-        from services.comfy_service import fetch_comfy_models
+        from services.comfy_service import fetch_comfy_models, comfy_nodes_present
         models = await fetch_comfy_models()
-        return {"connected": True, **models}
+        msr_lora = "LTX-2.5-Licon-MSR-V2.safetensors"
+        msr_nodes = [
+            "ComfyUILTX25MSRICLoRALoader",
+            "ComfyUILTX25MSRMultiReferenceGuide",
+        ]
+        present_nodes = await comfy_nodes_present(msr_nodes)
+        loras = set(models.get("loras") or [])
+        msr = {
+            "available": msr_lora in loras and len(present_nodes) == len(msr_nodes),
+            "lora": msr_lora,
+            "lora_present": msr_lora in loras,
+            "nodes": msr_nodes,
+            "nodes_present": present_nodes,
+            "nodes_ok": len(present_nodes) == len(msr_nodes),
+        }
+        return {"connected": True, **models, "msr": msr}
     except Exception as e:
         print(f"[comfy/models] error: {e}")
         return {

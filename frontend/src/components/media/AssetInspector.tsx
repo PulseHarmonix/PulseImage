@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   AudioLines,
@@ -85,6 +85,7 @@ export function AssetInspector() {
   const updateQueue = useQueueStore((s) => s.update)
   const [busyAction, setBusyAction] = useState<null | 'upscale' | 'variations' | 'video'>(null)
   const [fullscreen, setFullscreen] = useState(false)
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null)
   const [scoreAssetId, setScoreAssetId] = useState<string | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameValue, setRenameValue] = useState('')
@@ -118,6 +119,10 @@ export function AssetInspector() {
   useEffect(() => {
     if (!inspectorId) setFullscreen(false)
   }, [inspectorId])
+
+  useEffect(() => {
+    if (fullscreen) previewVideoRef.current?.pause()
+  }, [fullscreen])
 
   useEffect(() => {
     if (!fullscreen) return
@@ -601,6 +606,7 @@ export function AssetInspector() {
         <div className="relative bg-black">
           {type === 'video' ? (
             <video
+              ref={previewVideoRef}
               src={videoSrc}
               controls
               autoPlay
@@ -629,7 +635,10 @@ export function AssetInspector() {
             </a>
             <button
               type="button"
-              onClick={() => setFullscreen(true)}
+              onClick={() => {
+                previewVideoRef.current?.pause()
+                setFullscreen(true)
+              }}
               className="grid size-8 place-items-center rounded-lg bg-black/60 text-white backdrop-blur transition hover:bg-black/80"
               title="View full screen"
               aria-label="View full screen"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
@@ -49,6 +49,7 @@ import type {
   StoryScene,
   StorySceneAsset,
   StorySceneAssetRole,
+  StoryReferenceKit,
   StorySettings,
   StoryShot,
   StoryKeyframeFrame,
@@ -102,12 +103,21 @@ const defaultCreateForm: CreateForm = {
 }
 
 function normalizeSettings(settings?: Partial<StorySettings>): StorySettings {
+  const kit = settings?.reference_kit
   return {
     video_model: 'fasth3',
     resolution: settings?.resolution || '1080p',
     aspect_ratio: settings?.aspect_ratio || '16:9',
     style: settings?.style || 'cinematic',
     target_duration: Number(settings?.target_duration) || 30,
+    reference_kit: {
+      backgrounds: kit?.backgrounds ?? [],
+      props: kit?.props ?? [],
+      references: kit?.references ?? [],
+      default_background_id: kit?.default_background_id ?? '',
+      default_prop_ids: kit?.default_prop_ids ?? [],
+      default_character_ids: kit?.default_character_ids ?? [],
+    },
   }
 }
 
@@ -523,6 +533,14 @@ export function StoriesPage() {
                 </div>
               </div>
 
+              <StoryReferenceKitPanel
+                key={`kit:${detail.story.id}:${detail.story.last_updated ?? ''}`}
+                story={detail.story}
+                cast={detail.cast ?? []}
+                imageAssets={history.data ?? []}
+                onSaved={refresh}
+              />
+
               <CastPanel
                 storyId={detail.story.id}
                 cast={detail.cast ?? []}
@@ -572,6 +590,176 @@ export function StoriesPage() {
         </section>
       </div>
     </PageContainer>
+  )
+}
+
+function StoryReferenceKitPanel({
+  story,
+  cast,
+  imageAssets,
+  onSaved,
+}: {
+  story: Story
+  cast: StoryCast[]
+  imageAssets: Asset[]
+  onSaved: () => Promise<void>
+}) {
+  const toast = useUiStore((s) => s.toast)
+  const initial = normalizeSettings(story.settings).reference_kit as StoryReferenceKit
+  const [backgrounds, setBackgrounds] = useState(initial.backgrounds)
+  const [props, setProps] = useState(initial.props)
+  const [references, setReferences] = useState(initial.references)
+  const [defaultBackground, setDefaultBackground] = useState(initial.default_background_id)
+  const [defaultCast, setDefaultCast] = useState(initial.default_character_ids)
+  const [saving, setSaving] = useState(false)
+
+  const images = imageAssets.filter((asset) => asset.type === 'image')
+  const imageName = (id: string) => {
+    const asset = images.find((item) => item.id === id)
+    return asset ? assetDisplayName(asset) : id
+  }
+  const selectedValues = (event: ChangeEvent<HTMLSelectElement>) =>
+    Array.from(event.target.selectedOptions).map((option) => option.value)
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      const kit: StoryReferenceKit = {
+        backgrounds,
+        props,
+        references,
+        default_background_id: defaultBackground || backgrounds[0] || '',
+        default_prop_ids: props,
+        default_character_ids: defaultCast,
+      }
+      await apiPost(`/stories/${story.id}`, { settings: { reference_kit: kit } })
+      await onSaved()
+      toast({ title: 'Story reference kit saved', tone: 'success' })
+    } catch (error) {
+      toast({
+        title: 'Could not save story reference kit',
+        description: error instanceof Error ? error.message : undefined,
+        tone: 'error',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-line bg-surface/60 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-3">
+          Story reference kit
+        </p>
+        <Badge>{backgrounds.length + props.length + references.length}</Badge>
+      </div>
+      <p className="text-xs text-text-3">
+        New scenes inherit the default background and props. New shots inherit the default cast.
+      </p>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <label className="space-y-1">
+          <span className="block text-[9px] uppercase tracking-wider text-text-3">
+            Backgrounds
+          </span>
+          <select
+            multiple
+            value={backgrounds}
+            onChange={(event) => setBackgrounds(selectedValues(event))}
+            className="min-h-28 w-full rounded-xl border border-line bg-black/30 p-2 text-xs text-text outline-none"
+          >
+            {images.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {imageName(asset.id)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="block text-[9px] uppercase tracking-wider text-text-3">Props</span>
+          <select
+            multiple
+            value={props}
+            onChange={(event) => setProps(selectedValues(event))}
+            className="min-h-28 w-full rounded-xl border border-line bg-black/30 p-2 text-xs text-text outline-none"
+          >
+            {images.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {imageName(asset.id)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="block text-[9px] uppercase tracking-wider text-text-3">
+            Reference images
+          </span>
+          <select
+            multiple
+            value={references}
+            onChange={(event) => setReferences(selectedValues(event))}
+            className="min-h-28 w-full rounded-xl border border-line bg-black/30 p-2 text-xs text-text outline-none"
+          >
+            {images.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {imageName(asset.id)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <label className="space-y-1">
+          <span className="block text-[9px] uppercase tracking-wider text-text-3">
+            Default scene background
+          </span>
+          <Select
+            value={defaultBackground}
+            onChange={(event) => setDefaultBackground(event.target.value)}
+          >
+            <option value="">First selected background</option>
+            {backgrounds.map((id) => (
+              <option key={id} value={id}>
+                {imageName(id)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <div className="space-y-1">
+          <span className="block text-[9px] uppercase tracking-wider text-text-3">
+            Default cast for new shots
+          </span>
+          <div className="flex flex-wrap gap-3 rounded-xl border border-line bg-black/20 p-2">
+            {cast.length ? (
+              cast.map((entry) => {
+                const id = entry.character_asset_id
+                return (
+                  <label key={id} className="flex items-center gap-2 text-xs text-text">
+                    <input
+                      type="checkbox"
+                      checked={defaultCast.includes(id)}
+                      onChange={(event) =>
+                        setDefaultCast((current) =>
+                          event.target.checked
+                            ? Array.from(new Set([...current, id]))
+                            : current.filter((value) => value !== id),
+                        )
+                      }
+                    />
+                    {entry.name || entry.role_name || id}
+                  </label>
+                )
+              })
+            ) : (
+              <span className="text-xs text-text-3">Add cast members first.</span>
+            )}
+          </div>
+        </div>
+      </div>
+      <Button variant="soft" size="sm" busy={saving} onClick={() => void save()}>
+        Save reference kit
+      </Button>
+    </div>
   )
 }
 

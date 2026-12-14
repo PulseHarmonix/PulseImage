@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 from services.database_service import get_db
 
-SLOT_COUNT = 8
+SLOT_COUNT = 10
 MAX_SLOT_IMAGES = 6
 SLOT_IMAGE_ROLES = ("background", "character", "prop", "reference")
 
@@ -28,6 +28,8 @@ DEFAULT_SLOT_NAMES = [
     "Piano",
     "Character 7",
     "Character 8",
+    "Character 9",
+    "Character 10",
 ]
 
 DEFAULT_SETTINGS = {

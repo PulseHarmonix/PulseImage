@@ -24,6 +24,14 @@ DEFAULT_SETTINGS = {
     "aspect_ratio": "16:9",
     "style": "cinematic",
     "target_duration": 60,
+    "reference_kit": {
+        "backgrounds": [],
+        "props": [],
+        "references": [],
+        "default_background_id": "",
+        "default_prop_ids": [],
+        "default_character_ids": [],
+    },
 }
 
 CONTINUITY_MODES = (
@@ -165,6 +173,57 @@ def _story_dict(row) -> dict:
     data["settings"] = _parse_json(data.get("settings"), dict(DEFAULT_SETTINGS))
     data["plan"] = _parse_json(data.get("plan"), {})
     return data
+
+
+def _story_reference_kit(settings: dict) -> dict:
+    raw = (settings or {}).get("reference_kit")
+    kit = raw if isinstance(raw, dict) else {}
+    backgrounds = _normalize_id_list(kit.get("backgrounds"))
+    props = _normalize_id_list(kit.get("props"))
+    references = _normalize_id_list(kit.get("references"))
+    default_background = _as_text(kit.get("default_background_id"))
+    if default_background not in backgrounds:
+        default_background = backgrounds[0] if backgrounds else ""
+    default_props = _normalize_id_list(kit.get("default_prop_ids"))
+    if not default_props:
+        default_props = props
+    default_cast = _normalize_id_list(kit.get("default_character_ids"))
+    return {
+        "backgrounds": backgrounds,
+        "props": props,
+        "references": references,
+        "default_background_id": default_background,
+        "default_prop_ids": default_props,
+        "default_character_ids": default_cast,
+    }
+
+
+def _seed_scene_reference_kit(conn, scene_id: str, settings: dict) -> None:
+    kit = _story_reference_kit(settings)
+    seed: list[tuple[str, str]] = []
+    if kit["default_background_id"]:
+        seed.append((kit["default_background_id"], "background"))
+    for asset_id in kit["default_prop_ids"]:
+        if asset_id and asset_id != kit["default_background_id"]:
+            seed.append((asset_id, "prop"))
+    if not seed:
+        return
+    now = _now()
+    for asset_id, role in seed:
+        if not get_asset_by_id(asset_id):
+            continue
+        existing = conn.execute(
+            "SELECT id FROM story_scene_assets WHERE scene_id = ? AND asset_id = ?",
+            (scene_id, asset_id),
+        ).fetchone()
+        if existing:
+            continue
+        conn.execute(
+            "INSERT INTO story_scene_assets "
+            "(id, scene_id, asset_id, role, label, notes, created, last_updated) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), scene_id, asset_id, role, "", "", now, now),
+        )
 
 
 def _cast_entry(row) -> dict:
@@ -504,7 +563,7 @@ def add_scene(story_id: str, data: dict) -> Optional[dict]:
     data = data or {}
     conn = get_db()
     story = conn.execute(
-        "SELECT id FROM story_projects WHERE id = ?", (story_id,)
+        "SELECT id, settings FROM story_projects WHERE id = ?", (story_id,)
     ).fetchone()
     if not story:
         conn.close()
@@ -542,6 +601,8 @@ def add_scene(story_id: str, data: dict) -> Optional[dict]:
             now,
         ),
     )
+    story_settings = _parse_json(story["settings"], dict(DEFAULT_SETTINGS))
+    _seed_scene_reference_kit(conn, scene_id, story_settings)
     _touch_story(conn, story_id)
     conn.commit()
     row = conn.execute(
@@ -860,6 +921,16 @@ def add_shot(story_id: str, scene_id: str, data: dict) -> Optional[dict]:
 
     shot_id = str(uuid.uuid4())
     now = _now()
+    character_ids = _normalize_id_list(data.get("character_asset_ids"))
+    if not character_ids:
+        story_row = conn.execute(
+            "SELECT settings FROM story_projects WHERE id = ?", (story_id,)
+        ).fetchone()
+        if story_row:
+            kit = _story_reference_kit(
+                _parse_json(story_row["settings"], dict(DEFAULT_SETTINGS))
+            )
+            character_ids = kit["default_character_ids"]
     conn.execute(
         "INSERT INTO story_shots "
         "(id, scene_id, shot_number, duration, action, camera, image_prompt, "
@@ -876,7 +947,7 @@ def add_shot(story_id: str, scene_id: str, data: dict) -> Optional[dict]:
             _as_text(data.get("camera")),
             _as_text(data.get("image_prompt")),
             _as_text(data.get("video_prompt")),
-            _json_list(data.get("character_asset_ids")),
+            _json_list(character_ids),
             continuity,
             _as_text(data.get("parent_shot_id")) or None,
             _as_text(data.get("status")) or "draft",

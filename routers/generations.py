@@ -17,7 +17,9 @@ from services.comfy_service import (
     generate_double_image_to_image_with_progress,
     generate_fasth3_multi_ref_video,
     generate_fasth3_multi_ref_videos_with_progress,
+    generate_ltx25_msr_video,
     resolve_video_model,
+    resolve_ltx_version,
     free_comfyui_memory,
     should_free_vram_for_video,
 )
@@ -181,6 +183,25 @@ async def _generate(data: dict):
                     result, job_id=job_id, requested=video_upscale, detail=upscale_detail
                 )
                 return {"success": True, "results": [result]}
+        if (
+            resolved_model == "ltx"
+            and resolve_ltx_version(ltx_version) == "2.5"
+            and len(ref_images) > 1
+            and (modifier_audio or ref_audios)
+        ):
+            set_progress_job(job_id, 0)
+            result = await generate_ltx25_msr_video(
+                ref_images,
+                modifier_audio or ref_audios[0],
+                prompt,
+                resolution,
+                aspect_ratio,
+                duration,
+            )
+            result = await maybe_upscale_video_result(
+                result, job_id=job_id, requested=video_upscale, detail=upscale_detail
+            )
+            return {"success": True, "results": [result]}
         if modifier_audio and source_image:
             # IA2V is LTX-only (Grok has no image+audio→video)
             set_progress_job(job_id, 0)

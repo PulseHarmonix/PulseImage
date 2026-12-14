@@ -566,7 +566,7 @@
     "inputs": {
       "cfg": 1,
       "model": [
-        "340_317",
+        "ltx_sage",
         0
       ],
       "positive": [
@@ -695,7 +695,7 @@
     "inputs": {
       "cfg": 1,
       "model": [
-        "340_317",
+        "ltx_sage",
         0
       ],
       "positive": [
@@ -866,6 +866,16 @@
       "title": "Create Video",
       "cnr_id": "comfy-core",
       "ver": "0.42.0"
+    }
+  },
+  "ltx_sage": {
+    "class_type": "LTX2MemoryEfficientSageAttentionPatch",
+    "inputs": {
+      "model": [
+        "340_317",
+        0
+      ],
+      "triton_kernels": true
     }
   }
 }

@@ -6,6 +6,9 @@
         "type": "local",
         "command": ["venv/Scripts/python.exe", "mcp_server.py", "--transport", "stdio"],
         "cwd": ".",
+        "environment": {
+          "PULSE_IMAGE_URL": "http://10.1.5.99:8000"
+        },
         "codemode": false,
         "timeout": {
           "execution": 43200000
